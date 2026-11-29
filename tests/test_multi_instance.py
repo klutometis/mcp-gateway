@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from fastmcp import FastMCP
+from fastmcp.tools import ToolResult
 from fastmcp.exceptions import ToolError
 
 from mcp_gateway.multi_instance import (
@@ -431,3 +432,28 @@ async def test_warm_instances_survives_a_dead_backing() -> None:
     proxy = MultiInstanceProxy("x", {"a": dead, "b": live}, param_name="host")
     out = await proxy.warm_instances()
     assert out["a"].startswith("RuntimeError") and out["b"] == "1 tools"
+
+
+@pytest.mark.asyncio
+async def test_structured_only_result_gets_a_text_copy() -> None:
+    """robloxstudio-mcp 3.5 answers modern clients with structuredContent and empty content;
+    the gateway adds the same JSON as text so clients that show only content see the answer."""
+    backing = FastMCP("studio")
+
+    @backing.tool
+    def execute_luau(code: str) -> ToolResult:
+        return ToolResult(content=[], structured_content={"returnValue": "ok", "success": True})
+
+    wrapper = MultiInstanceProxy("studio", instances={"roblox": backing}, param_name="host")
+    result = await wrapper.call_tool("execute_luau", {"host": "roblox", "code": "return 1"})
+    text = _extract_text(result)
+    assert '"returnValue": "ok"' in text
+    assert result.structured_content == {"returnValue": "ok", "success": True}
+
+
+@pytest.mark.asyncio
+async def test_text_results_are_left_alone() -> None:
+    wrapper = MultiInstanceProxy("gmail", instances={"only": _make_backing("only")}, param_name="account")
+    result = await wrapper.call_tool("send", {"to": "x@y", "message": "hi"})
+    texts = [b for b in result.content if getattr(b, "type", None) == "text"]
+    assert len(texts) == 1 and "[only]" in texts[0].text

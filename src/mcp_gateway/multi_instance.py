@@ -50,6 +50,7 @@ proactive-enumeration mechanism.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Sequence
 from contextlib import suppress
@@ -61,6 +62,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.tools.function_tool import FunctionTool
 from fastmcp.tools import Tool, ToolResult
+from mcp.types import TextContent
 
 log = logging.getLogger(__name__)
 
@@ -265,6 +267,28 @@ async def _diagnose_unreachable(url: str | None) -> str | None:
 # ---------------------------------------------------------------------------
 
 
+
+def _with_text(result: Any) -> Any:
+    """Give a result that carries only structured content a text copy of it.
+
+    A server that negotiates a modern protocol may put its whole answer in
+    structuredContent and leave content empty (robloxstudio-mcp 3.5 does this
+    for every call: "era modern" drops the JSON text block). Clients that show
+    only content then print "(no output)" for a call that worked. The text
+    block is the same JSON, so nothing is lost for clients that read either.
+    """
+    if not isinstance(result, ToolResult) or result.structured_content is None:
+        return result
+    if any(getattr(block, "type", None) == "text" for block in result.content or []):
+        return result
+    text = TextContent(type="text", text=json.dumps(result.structured_content, ensure_ascii=False))
+    return ToolResult(
+        content=[text, *(result.content or [])],
+        structured_content=result.structured_content,
+        meta=result.meta,
+        is_error=result.is_error,
+    )
+
 class MultiInstanceProxy(FastMCP):
     """A FastMCP server that fans out to N backing FastMCP proxies.
 
@@ -449,7 +473,7 @@ class MultiInstanceProxy(FastMCP):
                 )
             backing = instances[instance]
             try:
-                return await backing.call_tool(original_name, kwargs)
+                return _with_text(await backing.call_tool(original_name, kwargs))
             except Exception as e:
                 # Before blaming the call, ask whether the backing is even
                 # answering. FastMCP reports an unreachable upstream as
