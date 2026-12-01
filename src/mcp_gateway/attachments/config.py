@@ -129,7 +129,12 @@ class StorageConfig:
 @dataclass(frozen=True)
 class AskConfig:
     enabled: bool = True
-    model: str = "gemini-2.5-flash"
+    model: str = "gemini-4-hydrogen"
+    # Sent as generationConfig.thinkingConfig.thinkingLevel; None/"" sends
+    # none. Gemini 4 thinks at `high` when it is omitted: one transcription
+    # took Hydrogen 39 s and 7,418 thinking tokens at high, 8 s and 1,216 at
+    # low, with the same text back (2026-11-30). Gemini 4 refuses "minimal".
+    thinking_level: str | None = "low"
     api_key_env: str = "GEMINI_API_KEY"
     endpoint: str = "https://generativelanguage.googleapis.com/v1beta/models"
     max_answer_chars: int = 8000
@@ -243,7 +248,10 @@ def load_config(
     a = dict(doc.get("ask_about_attachment", {}))
     ask = AskConfig(
         enabled=_env_flag(env, "MCP_ATTACHMENT_ASK", bool(a.get("enabled", True))),
-        model=env.get("MCP_ATTACHMENT_ASK_MODEL", a.get("model", "gemini-2.5-flash")),
+        model=env.get("MCP_ATTACHMENT_ASK_MODEL", a.get("model", "gemini-4-hydrogen")),
+        thinking_level=(
+            env.get("MCP_ATTACHMENT_ASK_THINKING", a.get("thinking_level", "low")) or None
+        ),
         api_key_env=a.get("api_key_env", "GEMINI_API_KEY"),
         endpoint=a.get(
             "endpoint", "https://generativelanguage.googleapis.com/v1beta/models"

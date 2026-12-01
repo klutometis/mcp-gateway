@@ -114,6 +114,19 @@ def test_defaults_match_the_plan():
     assert cfg.view_max_dimension == 1024  # plan: 1024
 
 
+def test_ask_defaults_to_hydrogen_thinking_low(tmp_path):
+    cfg = load_config(env={"MCP_ATTACHMENT_OFFLOAD": "1"})
+    assert (cfg.ask.model, cfg.ask.thinking_level) == ("gemini-4-hydrogen", "low")
+
+    path = tmp_path / "attachments.json"
+    path.write_text(json.dumps({"ask_about_attachment": {"thinking_level": "medium"}}))
+    assert load_config(path, env={}).ask.thinking_level == "medium"
+    # The env wins, and an empty value means "send no thinkingConfig at all".
+    env = {"MCP_ATTACHMENT_ASK_MODEL": "gemini-4-neon", "MCP_ATTACHMENT_ASK_THINKING": ""}
+    cfg = load_config(path, env=env)
+    assert (cfg.ask.model, cfg.ask.thinking_level) == ("gemini-4-neon", None)
+
+
 def test_secrets_are_referenced_by_name_never_by_value():
     cfg = load_config(env={"MCP_ATTACHMENT_OFFLOAD": "1"})
     assert cfg.storage.token_env == "MCP_ATTACHMENT_R2_TOKEN"

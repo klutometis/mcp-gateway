@@ -113,7 +113,8 @@ built-in defaults cover `*.download_media`, `*.fetch_attachment`,
 | `MCP_ATTACHMENT_ON_ERROR` | `truncate` | or `passthrough` |
 | `MCP_ATTACHMENT_VIEW_MAX_DIM` | `1024` | `view_image` default |
 | `MCP_ATTACHMENT_ASK` | `1` | `ask_about_attachment` on/off |
-| `MCP_ATTACHMENT_ASK_MODEL` | `gemini-2.5-flash` | needs `GEMINI_API_KEY` |
+| `MCP_ATTACHMENT_ASK_MODEL` | `gemini-4-hydrogen` | needs `GEMINI_API_KEY` |
+| `MCP_ATTACHMENT_ASK_THINKING` | `low` | Gemini `thinkingLevel`; empty sends none (Gemini 4 then thinks at `high`, ~5x slower) |
 
 A pattern is a glob over the canonical `server.verb` name, and
 `*.verb` also matches the flattened `prefix_verb` this gateway renames

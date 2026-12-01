@@ -136,11 +136,27 @@ def register_attachment_tools(gateway: FastMCP, service: AttachmentService) -> N
                 }
             ]
         }
+        if ask_cfg.thinking_level:
+            payload["generationConfig"] = {
+                "thinkingConfig": {"thinkingLevel": ask_cfg.thinking_level}
+            }
         endpoint = f"{ask_cfg.endpoint.rstrip('/')}/{chosen}:generateContent"
         async with httpx.AsyncClient(timeout=120.0) as client:
             r = await client.post(
                 endpoint, params={"key": api_key}, json=payload
             )
+            # A caller-chosen model may not take this level (Gemini 2.5 has
+            # no thinkingLevel; Gemini 4 refuses "minimal"). Ask again
+            # without one rather than fail the question.
+            if (
+                r.status_code == 400
+                and "generationConfig" in payload
+                and "thinking" in r.text.lower()
+            ):
+                del payload["generationConfig"]
+                r = await client.post(
+                    endpoint, params={"key": api_key}, json=payload
+                )
         if r.status_code >= 300:
             return f"ask_about_attachment failed: {chosen} returned {r.status_code}: {r.text[:300]}"
         try:

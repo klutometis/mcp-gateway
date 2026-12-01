@@ -151,6 +151,71 @@ async def test_ask_about_attachment_says_so_when_unconfigured(tmp_path, monkeypa
     assert "GEMINI_API_KEY" in text
 
 
+class _FakeGemini:
+    """Stands in for httpx.AsyncClient in tools.py and records each request body."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.bodies: list[dict] = []
+
+    def __call__(self, *a, **kw):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def post(self, url, params=None, json=None):
+        import copy
+
+        self.bodies.append(copy.deepcopy(json))
+        status, body = self.replies.pop(0)
+        return httpx.Response(status, json=body, request=httpx.Request("POST", url))
+
+
+def _answer(text):
+    return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
+async def test_ask_sends_thinking_level_low(tmp_path, monkeypatch):
+    from mcp_gateway.attachments import tools
+
+    server, service = build(tmp_path)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    fake = _FakeGemini([(200, _answer("a red square"))])
+    monkeypatch.setattr(tools.httpx, "AsyncClient", fake)
+    env = await service.offload(BIG_PNG)
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "ask_about_attachment", {"url": env.url, "question": "what is this?"}
+        )
+    text = " ".join(b.text for b in result.content if isinstance(b, mt.TextContent))
+    assert text == "a red square"
+    assert fake.bodies[0]["generationConfig"] == {"thinkingConfig": {"thinkingLevel": "low"}}
+
+
+async def test_ask_retries_without_thinking_when_the_model_refuses_it(tmp_path, monkeypatch):
+    from mcp_gateway.attachments import tools
+
+    server, service = build(tmp_path)
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    refusal = {"error": {"code": 400, "message": "Thinking level is not supported for this model."}}
+    fake = _FakeGemini([(400, refusal), (200, _answer("ok"))])
+    monkeypatch.setattr(tools.httpx, "AsyncClient", fake)
+    env = await service.offload(BIG_PNG)
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "ask_about_attachment",
+            {"url": env.url, "question": "q", "model": "gemini-2.5-flash-lite"},
+        )
+    text = " ".join(b.text for b in result.content if isinstance(b, mt.TextContent))
+    assert text == "ok"
+    assert "generationConfig" in fake.bodies[0]
+    assert "generationConfig" not in fake.bodies[1]
+
+
 @pytest.mark.parametrize("ref_shape", ["url", "path+query", "bare"])
 async def test_refs_are_accepted_in_every_shape_a_model_might_paste(tmp_path, ref_shape):
     _, service = build(tmp_path)
